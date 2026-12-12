@@ -792,8 +792,7 @@ static void enqueue_text_uplink_frame(frame_type_t type,
                                       uint16_t line_len)
 {
     uint8_t tx_frame[TX_FRAME_MAX_LEN];
-    const uint16_t line_ending_len =
-        (type == FRAME_TYPE_UPLINK_SCIENCE_TEXT) ? 1U : 2U;
+    const uint16_t line_ending_len = 2U;
 
     if ((line_len + line_ending_len) > sizeof(tx_frame)) {
         LOG("[integrated] text uplink line too long len=%u\r\n",
@@ -803,12 +802,8 @@ static void enqueue_text_uplink_frame(frame_type_t type,
     }
 
     memcpy(tx_frame, line, line_len);
-    if (type == FRAME_TYPE_UPLINK_SCIENCE_TEXT) {
-        tx_frame[line_len] = '\n';
-    } else {
-        tx_frame[line_len] = '\r';
-        tx_frame[line_len + 1U] = '\n';
-    }
+    tx_frame[line_len] = '\r';
+    tx_frame[line_len + 1U] = '\n';
     enqueue_uplink_frame(type, tx_frame,
                          (uint16_t)(line_len + line_ending_len));
 }
@@ -817,11 +812,7 @@ static void consume_rover_uplink_byte(uint8_t byte)
 {
     bool valid_line;
 
-    if (byte == '\r') {
-        return;
-    }
-
-    if (byte == '\n') {
+    if ((byte == '\r') || (byte == '\n')) {
         if (g_router.rover_line_overflow) {
             g_router.rover_line_len = 0U;
             g_router.rover_line_overflow = false;
@@ -901,11 +892,7 @@ static void enqueue_arm_uplink_packet(frame_type_t type, const uint8_t *packet,
 
 static void consume_science_uplink_byte(uint8_t byte)
 {
-    if (byte == '\r') {
-        return;
-    }
-
-    if (byte == '\n') {
+    if ((byte == '\r') || (byte == '\n')) {
         if (g_router.science_line_overflow) {
             g_router.science_line_len = 0U;
             g_router.science_line_overflow = false;
@@ -1168,7 +1155,7 @@ static void route_downlink_text_packet(const uint8_t *packet, uint16_t len)
     tx_channel_t *tx_channel;
     frame_type_t frame_type;
     text_packet_route_t route;
-    uint16_t line_ending_len;
+    const uint16_t line_ending_len = 2U;
 
     route = classify_text_packet(packet, len);
     if (route == TEXT_PACKET_ROUTE_NONE) {
@@ -1178,8 +1165,6 @@ static void route_downlink_text_packet(const uint8_t *packet, uint16_t len)
         return;
     }
 
-    line_ending_len =
-        (route == TEXT_PACKET_ROUTE_SCIENCE) ? 1U : 2U;
     if ((len + line_ending_len) > sizeof(tx_frame)) {
         LOG("[integrated] text downlink too long len=%u\r\n",
             (unsigned int)len);
@@ -1188,14 +1173,13 @@ static void route_downlink_text_packet(const uint8_t *packet, uint16_t len)
     }
 
     memcpy(tx_frame, packet, len);
+    tx_frame[len] = '\r';
+    tx_frame[len + 1U] = '\n';
 
     if (route == TEXT_PACKET_ROUTE_SCIENCE) {
-        tx_frame[len] = '\n';
         tx_channel = &g_router.science_out_tx;
         frame_type = FRAME_TYPE_DOWNLINK_SCIENCE_TEXT;
     } else {
-        tx_frame[len] = '\r';
-        tx_frame[len + 1U] = '\n';
         tx_channel = &g_router.rover_module_out_tx;
         frame_type = FRAME_TYPE_DOWNLINK_ROVER;
     }
@@ -1451,11 +1435,7 @@ static void queue_xbee_text_if_ready(void)
 
 static void filter_xbee_text_payload_byte(uint8_t byte)
 {
-    if (byte == '\r') {
-        return;
-    }
-
-    if (byte == '\n') {
+    if ((byte == '\r') || (byte == '\n')) {
         if (g_router.xbee_text_overflow) {
             g_router.xbee_rover_len = 0U;
             g_router.xbee_text_overflow = false;
@@ -1733,7 +1713,10 @@ void data_router_on_uart_tx_complete(UART_HandleTypeDef *huart)
         return;
     }
 
-    (void)tx_channel_on_complete(&g_router.science_out_tx, huart);
+    if (tx_channel_on_complete(&g_router.science_out_tx, huart)) {
+        LOG("[integrated] downlink science text tx complete -> %s\r\n",
+            get_uart_name(huart));
+    }
 }
 
 void data_router_on_uart_error(UART_HandleTypeDef *huart)
